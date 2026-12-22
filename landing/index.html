@@ -365,7 +365,7 @@ document.querySelectorAll("[data-pay]").forEach(function (btn) {
   fetch("/api/pago/licencia", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ payment_id: pid }),
+    body: JSON.stringify({ payment_id: pid, ref: p.get("ref") || "" }),
   })
     .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
     .then(function (res) {

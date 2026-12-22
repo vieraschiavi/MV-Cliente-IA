@@ -23,6 +23,7 @@ export default function PagoConfirmado() {
     const pago = params.get("pago");
     if (!pago) return;
     const paymentId = params.get("payment_id") || params.get("collection_id") || "";
+    const ref = params.get("ref") || "";
     // Se limpia la URL enseguida: si el comprador recarga la página no se
     // vuelve a canjear el mismo id ni a repetir el cartel.
     window.history.replaceState(null, "", window.location.pathname + window.location.hash);
@@ -31,7 +32,7 @@ export default function PagoConfirmado() {
     if (pago !== "ok" || !paymentId) { setEstado({ tipo: "error", msg: "" }); return; }
 
     setEstado({ tipo: "cargando" });
-    pagoLicencia(paymentId)
+    pagoLicencia(paymentId, ref)
       .then((r) => {
         setLicenciaClave(r.clave);
         setEstado({ tipo: "ok", clave: r.clave, vence: r.vence });

@@ -45,11 +45,16 @@ jobs:
           # punta sea ESE commit. Si el autor pusheó algo más mientras el CI
           # corría, headRefOid ya no coincide y no se mergea una versión que
           # nadie verificó — que es exactamente lo que se quiere.
+          #
+          # Los PR de un fork no se mergean solos ni con la etiqueta: quien
+          # los abrió puede pushear otra cosa DESPUÉS de que se etiquetó, y
+          # hasta cambiar el workflow del CI que da el verde.
           numero=$(gh pr list --repo "$REPO" --state open \
-                     --json number,headRefOid,labels,isDraft \
+                     --json number,headRefOid,labels,isDraft,isCrossRepository \
                      --jq ".[]
                            | select(.headRefOid == \"$SHA\")
                            | select(.isDraft | not)
+                           | select(.isCrossRepository | not)
                            | select(.labels | map(.name) | index(\"automerge\"))
                            | .number" | head -n1)
 
