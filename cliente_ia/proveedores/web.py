@@ -60,9 +60,17 @@ def _revisar_destino(url: str) -> None:
     puerto = partes.port or (443 if partes.scheme == "https" else 80)
     if puerto not in PUERTOS_PERMITIDOS:
         raise ErrorWeb(f"Puerto no permitido para leer un sitio: {puerto}")
+    revisar_host(host, puerto)
+
+
+def revisar_host(host: str, puerto: int = 443) -> None:
+    """La parte de `_revisar_destino` que mira a qué IP apunta el host. Suelta
+    porque el correo y los proveedores del usuario usan otros puertos."""
+    if not host:
+        raise ErrorWeb("Falta la dirección del servidor")
     try:
         infos = socket.getaddrinfo(host, puerto, proto=socket.IPPROTO_TCP)
-    except OSError as e:
+    except (OSError, UnicodeError) as e:
         raise ErrorWeb(f"No se pudo resolver {host}: {e}") from e
     for info in infos:
         ip = ipaddress.ip_address(info[4][0])
@@ -83,7 +91,7 @@ class _RedireccionesVigiladas(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_abridor = urllib.request.build_opener(_RedireccionesVigiladas)
+abridor_vigilado = urllib.request.build_opener(_RedireccionesVigiladas)
 
 
 def bajar(url: str, timeout: int = TIMEOUT) -> str:
@@ -99,7 +107,7 @@ def bajar(url: str, timeout: int = TIMEOUT) -> str:
     pedido = urllib.request.Request(url, headers={"User-Agent": UA,
                                                   "Accept-Language": "es,pt,en"})
     try:
-        with _abridor.open(pedido, timeout=timeout) as r:            # noqa: S310
+        with abridor_vigilado.open(pedido, timeout=timeout) as r:            # noqa: S310
             crudo = r.read(LARGO_MAX)
             codificacion = r.headers.get_content_charset() or "utf-8"
     except ErrorWeb:

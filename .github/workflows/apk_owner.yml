@@ -54,6 +54,12 @@ concurrency:
 
 jobs:
   apk:
+    # Sólo con el repositorio PRIVADO. En uno público, los artifacts los baja
+    # cualquiera con una cuenta de GitHub, y éste lleva adentro el código de
+    # dueño en texto: con él se abre el panel (ventas y correos de los
+    # compradores) y se usa la IA del servidor sin tope. Mientras el repo sea
+    # público, el APK normal sirve igual: el código se pega en Ajustes.
+    if: github.event.repository.private
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

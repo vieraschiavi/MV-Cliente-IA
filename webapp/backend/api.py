@@ -78,6 +78,7 @@ from cliente_ia import (
     rutas,
 )
 from cliente_ia.modelos import Corrida
+from cliente_ia.proveedores import web as proveedor_web
 
 # Cuántas corridas pueden estar en vuelo a la vez. Cada una es corta (el modo
 # demo son milisegundos; el modo LLM, minutos), pero sin tope un cliente que
@@ -89,6 +90,12 @@ TTL_TOKEN = 12 * 3600
 # respuesta: la corrida se ejecuta EN LA MISMA petición y vuelve entera en el
 # cuerpo, sin sondeo. El frontend detecta ese caso y no consulta el avance.
 SIN_ESTADO = rutas.en_serverless()
+
+# En la web pública, ninguna conexión saliente sigue una redirección hacia la
+# red interna: `_exigir_host_publico` mira el host que escribió el visitante,
+# pero ese host puede contestar 302 a 127.0.0.1.
+if SIN_ESTADO:
+    urllib.request.install_opener(proveedor_web.abridor_vigilado)
 
 # El `maxDuration` de `vercel.json` (300s) mata la conexión EN SECO si la
 # corrida entera no terminó a tiempo — sin aviso, sin cuerpo de respuesta: al
@@ -478,6 +485,9 @@ def checkout(datos: CheckoutIn, request: Request):
         request.headers.get("origin") or request.headers.get("host", ""))
 
     origen = request.headers.get("origin") or f"https://{request.headers.get('host', '')}"
+    # Una referencia al azar por compra: vuelve en el enlace del comprador y
+    # queda guardada en el pago. Ver `licencia_por_pago`.
+    ref = secrets.token_hex(16)
     cuerpo = {
         "items": [{"title": plan["titulo"], "quantity": 1,
                    "unit_price": float(plan["uyu"]), "currency_id": "UYU"}],
@@ -485,14 +495,14 @@ def checkout(datos: CheckoutIn, request: Request):
         # sin que el servidor tenga que guardar NADA (ver `/api/pago/licencia`).
         # MercadoPago lo agrega solo a la URL de éxito, pero se pide explícito
         # para no depender de ese comportamiento.
-        "back_urls": {"success": f"{origen}/?pago=ok",
+        "back_urls": {"success": f"{origen}/?pago=ok&ref={ref}",
                       "pending": f"{origen}/?pago=pendiente",
                       "failure": f"{origen}/?pago=error"},
         "auto_return": "approved",
         "statement_descriptor": "MV CLIENTE IA",
         # Para poder comprobar después que el pago es POR ESTO y no por otra
         # cosa cobrada con la misma cuenta.
-        "external_reference": f"mvcliente:{datos.plan}",
+        "external_reference": f"mvcliente:{datos.plan}:{ref}",
     }
     peticion = urllib.request.Request(
         "https://api.mercadopago.com/checkout/preferences",
@@ -517,15 +527,20 @@ MESES_LICENCIA = int(os.getenv("MVCLIENTE_MESES_LICENCIA", "12"))
 class PagoIn(BaseModel):
     # El id que MercadoPago pone en la URL de vuelta. Es el comprobante.
     payment_id: str = Field(default="", max_length=64)
+    # La referencia al azar que `checkout` puso en el enlace de vuelta.
+    ref: str = Field(default="", max_length=64)
 
 
-def _licencia_de_pago(pid: str) -> dict:
+def _licencia_de_pago(pid: str, ref: str | None = None) -> dict:
     """Verifica un pago contra MercadoPago y devuelve la licencia que le toca.
 
     Es el corazón compartido por los DOS caminos que entregan una licencia: el
     comprador que vuelve a `/?pago=ok` (`/api/pago/licencia`) y la notificación
     que manda MercadoPago cuando el pago se aprueba (`/api/webhook/mercadopago`).
     Uno solo no alcanza — ver el docstring del webhook.
+
+    `ref` es la referencia que trae el navegador; `None` = no se exige (el
+    webhook, que ya viene firmado por MercadoPago).
     """
     if not pid.isdigit():
         raise HTTPException(422, "Falta el número de pago de MercadoPago.")
@@ -562,6 +577,14 @@ def _licencia_de_pago(pid: str) -> dict:
     referencia = str(pago.get("external_reference") or "")
     if not referencia.startswith("mvcliente:"):
         raise HTTPException(422, "Ese pago no corresponde a este producto.")
+    # `mvcliente:<plan>:<ref>`. Los pagos anteriores a la referencia no traen
+    # la tercera parte y siguen canjeándose como antes.
+    guardada = referencia.split(":", 2)[2] if referencia.count(":") >= 2 else ""
+    if ref is not None and guardada and not hmac.compare_digest(
+            guardada.encode(), ref.encode()):
+        raise HTTPException(403,
+            "Falta la referencia de la compra. Abrí el enlace completo con el "
+            "que volviste de MercadoPago, o buscá la clave en tu correo.")
 
     correo = str((pago.get("payer") or {}).get("email") or "").strip().lower()
     if not _EMAIL_RE.match(correo):
@@ -614,14 +637,17 @@ def licencia_por_pago(datos: PagoIn):
     correo del comprador. Como no se guarda nada, además funciona si el
     cliente pierde la clave: vuelve a pedirla con el mismo id.
 
-    Tres controles, y los tres importan:
+    Cuatro controles, y los cuatro importan:
       · el pago tiene que estar APROBADO (no pendiente ni rechazado),
       · por el monto del plan (si no, se paga $1 de otra cosa y se pide la
         licencia con ese id),
       · y con nuestra `external_reference` (que sea un pago de ESTE producto
-        y no otro cobro de la misma cuenta de MercadoPago).
+        y no otro cobro de la misma cuenta de MercadoPago),
+      · y pedido por quien compró: los números de pago son correlativos, así
+        que solos no prueban nada. Sin la referencia al azar del enlace de
+        vuelta, probar números entregaba la clave y el correo de otro.
     """
-    return _licencia_de_pago(datos.payment_id.strip())
+    return _licencia_de_pago(datos.payment_id.strip(), datos.ref.strip())
 
 
 def _firma_webhook_valida(request: Request, pid: str, secreto: str) -> bool:
@@ -1029,6 +1055,8 @@ def analizar(entrada: AnalisisIn, request: Request):
         gasto_ads=entrada.gasto_ads, cac=entrada.cac,
         clientes_iniciales=entrada.clientes_iniciales)
 
+    if entrada.endpoint_ia:
+        _exigir_host_publico(_host_de(entrada.endpoint_ia))
     cualitativo, avisos = None, []
     from cliente_ia.proveedores.llm import ErrorLLM, ProveedorLLM, hay_clave
     # La clave del usuario manda; la del servidor sólo la usa el dueño (si
@@ -1139,10 +1167,38 @@ class EnvioIn(BaseModel):
     adjuntos: list[AdjuntoIn] = Field(default_factory=list, max_length=3)
 
 
+def _exigir_host_publico(host: str) -> None:
+    """En la web pública, el servidor de correo, el proveedor de LinkedIn y el
+    endpoint de Copilot los escribe un visitante cualquiera y el que se conecta
+    es NUESTRO servidor: sin este filtro servían para tantear su red interna y
+    leer lo que contesta (el error vuelve en la respuesta).
+
+    Sólo en la web: en el programa instalado la red es la del usuario, y un
+    servidor de correo en 192.168.x.x es lo normal en una empresa."""
+    if not SIN_ESTADO:
+        return
+    try:
+        proveedor_web.revisar_host(host)
+    except proveedor_web.ErrorWeb as e:
+        raise HTTPException(422, str(e)) from e
+
+
+def _host_de(direccion: str) -> str:
+    """El host de una dirección escrita con o sin esquema y con o sin puerto."""
+    d = direccion.strip()
+    try:
+        return urllib.parse.urlsplit(d if "://" in d else f"https://{d}").hostname or ""
+    except ValueError:
+        return ""
+
+
 def _conectar_smtp(smtp: SmtpIn):
     import smtplib
     import ssl as modulo_ssl
 
+    # El SMTP del servidor lo configuró el dueño por entorno: ése no se revisa.
+    if smtp.host != SMTP_SERVIDOR["host"]:
+        _exigir_host_publico(smtp.host)
     try:
         if smtp.ssl:
             servidor = smtplib.SMTP_SSL(smtp.host, smtp.puerto, timeout=30)
@@ -1547,6 +1603,10 @@ def automatizar_flujo(entrada: AutomatizarIn):
     if entrada.correos and not entrada.smtp:
         raise HTTPException(422, "Para enviar correos hay que configurar el "
                                  "servidor de salida (Configuración → Envío de correos).")
+    # Antes de mandar nada: si no, saldrían los correos y recién después
+    # fallaría el pedido entero.
+    if entrada.linkedin and entrada.linkedin_mensajes:
+        _exigir_host_publico(_host_de(entrada.linkedin.dsn))
 
     servidor = _conectar_smtp(entrada.smtp) if entrada.smtp else None
     resultados: list[dict] = []
@@ -1684,6 +1744,7 @@ def contar_respuestas(entrada: RespuestasIn):
                 "detalle": "Todavía no hay correos enviados con identificador de "
                            "seguimiento. Mandá una tanda y volvé a probar."}
 
+    _exigir_host_publico(entrada.imap.host)
     try:
         if entrada.imap.ssl:
             buzon = imaplib.IMAP4_SSL(entrada.imap.host, entrada.imap.puerto,
@@ -1969,6 +2030,8 @@ def crear_corrida(entrada: CorridaIn, request: Request, stream: int = 0):
         raise HTTPException(422, f"Mercado inválido: {entrada.mercado}")
     if entrada.proveedor_ia not in ("claude", "openai", "gemini", "copilot", "grok"):
         raise HTTPException(422, f"Proveedor de IA inválido: {entrada.proveedor_ia}")
+    if entrada.endpoint_ia:
+        _exigir_host_publico(_host_de(entrada.endpoint_ia))
 
     # Programa instalado (no serverless): manda la LICENCIA, no el cupo. La
     # demo sintética queda libre siempre — es la vidriera y no consume nada.
@@ -2003,7 +2066,12 @@ def crear_corrida(entrada: CorridaIn, request: Request, stream: int = 0):
                 raise HTTPException(422,
                     "Las búsquedas reales gratis piden un correo válido: "
                     "escribilo en el formulario de Explorar y lanzá de nuevo.")
-            if _es_owner_email(correo):
+            # El correo del dueño es público (sale en la portada): vale como
+            # cortesía para «leer mi sitio», que no cuesta nada, pero no para
+            # la IA que paga la clave del SERVIDOR. Si no, cualquiera que lo
+            # escribiera en el formulario gastaba ese crédito sin tope. Para
+            # eso el dueño tiene su código (`MVCLIENTE_OWNER`).
+            if _es_owner_email(correo) and entrada.modo != "llm":
                 cuenta = False
         if cuenta:
             usadas = max(_cupo_usado(request), _cupo_por_email.get(correo, 0))
