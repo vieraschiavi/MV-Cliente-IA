@@ -1097,6 +1097,9 @@ class MarketingIn(BaseModel):
 # Cada auditoría hace una docena de pedidos a sitios y redes de terceros: un
 # tope por IP evita que la ruta sirva para martillar a alguien. En memoria y
 # por instancia: en serverless es aproximado, y alcanza para eso.
+# Cada cuánto se manda un latido por la transmisión de una corrida.
+LATIDO_SEGUNDOS = 8.0
+
 _MARKETING_POR_IP: dict[str, list[float]] = {}
 MARKETING_TOPE, MARKETING_VENTANA = 10, 600.0
 _candado_marketing = threading.Lock()
@@ -2102,7 +2105,12 @@ def crear_corrida(entrada: CorridaIn, request: Request, stream: int = 0):
                 try:
                     corrida = _ejecutar_sin_estado(
                         entrada, al_avanzar=lambda c: cola.put(c.a_dict()))
-                    cola.put(corrida.a_dict())
+                    final = corrida.a_dict()
+                    # Se guarda ANTES de mandarla: si el celular ya cortó la
+                    # transmisión, es la única copia que va a ver.
+                    if almacen_kv.activo():
+                        almacen_kv.guardar_corrida(corrida.id, final)
+                    cola.put(final)
                 except Exception as e:                  # noqa: BLE001
                     cola.put({"estado": "error", "error": f"{type(e).__name__}: {e}"})
                 finally:
@@ -2112,7 +2120,16 @@ def crear_corrida(entrada: CorridaIn, request: Request, stream: int = 0):
                 hilo = threading.Thread(target=correr, daemon=True)
                 hilo.start()
                 while True:
-                    item = cola.get()
+                    try:
+                        item = cola.get(timeout=LATIDO_SEGUNDOS)
+                    except colas.Empty:
+                        # Latido: una línea vacía (el navegador la ignora).
+                        # Entre fase y fase pasaba más de un minuto sin un
+                        # byte, y las redes móviles cortan las conexiones
+                        # calladas: la búsqueda terminaba bien en el servidor
+                        # y el celular mostraba «se cortó la conexión».
+                        yield "\n"
+                        continue
                     if item is None:
                         break
                     yield json.dumps(item, ensure_ascii=False) + "\n"
@@ -2156,6 +2173,12 @@ def ver_corrida(corrida_id: str):
         corrida = almacen.cargar(corrida_id)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
+    if corrida is None and almacen_kv.activo():
+        # Web sin estado: la corrida que terminó mientras la transmisión
+        # estaba cortada (ver `almacen_kv.guardar_corrida`).
+        guardada = almacen_kv.leer_corrida(corrida_id)
+        if guardada:
+            return guardada
     if corrida is None:
         # Recién lanzada: el primer guardado puede no haber ocurrido todavía.
         # Devolver 404 haría que el frontend abandone el sondeo apenas empieza.

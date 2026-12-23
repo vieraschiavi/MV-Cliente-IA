@@ -358,6 +358,15 @@ export default function Explorar() {
     setErrLanzar("");
     setLanzando(true);
     setEmail(email);                     // queda para la próxima visita
+    // La búsqueda con IA dura un par de minutos: con la pantalla apagada el
+    // celular suelta la conexión. Donde el navegador lo permite, se la
+    // mantiene encendida mientras busca.
+    let pantalla = null;
+    try {
+      pantalla = await navigator.wakeLock?.request("screen");
+    } catch {
+      pantalla = null;                   // sin permiso o sin soporte: sigue igual
+    }
     try {
       const cuerpo = {
         dominio: form.dominio.trim(),
@@ -365,7 +374,9 @@ export default function Explorar() {
         modo: form.modo,
         mercado: form.mercado,
         pais: form.pais,
-        idioma: "es",
+        // El idioma de la interfaz: los nombres de olas, regiones y fases
+        // que arma el servidor salen en este idioma (antes iba «es» fijo).
+        idioma: getIdioma(),
         prospectos: Number(form.prospectos) || 60,
         sitio: form.sitio.trim() || form.dominio.trim(),
         video_en_landing: form.video_en_landing,
@@ -416,10 +427,45 @@ export default function Explorar() {
       setAbierta(r && r.estado === "listo" ? "prospectos" : "investigar");
       traerCupo();                       // la búsqueda real pudo gastar cupo
     } catch (e2) {
-      setErrLanzar(`${t("explorar.error")}: ${mensajeDeError(e2.message)}`);
+      const recuperada = e2.cortada && e2.parcial?.id
+        ? await recuperar(e2.parcial.id) : null;
+      if (recuperada) {
+        setErrLanzar("");
+        setAbierta(recuperada.estado === "listo" ? "prospectos" : "investigar");
+      } else {
+        setErrLanzar(`${t("explorar.error")}: ${mensajeDeError(e2.message)}`);
+      }
     } finally {
       setLanzando(false);
+      pantalla?.release?.().catch(() => {});
     }
+  };
+
+  // Se cortó la transmisión, pero el servidor sigue calculando y guarda el
+  // resultado una hora (cliente_ia/almacen_kv.py): se le pregunta cada pocos
+  // segundos. Antes la búsqueda terminaba bien en el servidor y en el
+  // celular sólo quedaba «se cortó la conexión».
+  const recuperar = async (corridaId) => {
+    setErrLanzar(t("explorar.recuperando"));
+    let noEsta = 0;
+    for (let i = 0; i < 60; i += 1) {
+      await new Promise((ok) => setTimeout(ok, 5000));
+      try {
+        const d = await api(`/api/corridas/${corridaId}`);
+        if (d && (d.estado === "listo" || d.estado === "error")) {
+          setCorridaLocal(d);
+          setCorridaId(d.id);
+          setId(d.id);
+          return d;
+        }
+        noEsta = 0;
+      } catch (e3) {
+        // Dos 404 seguidos después de dar tiempo: el servidor no guarda
+        // corridas (sin almacén) y no tiene sentido seguir esperando.
+        if (e3.status === 404 && (noEsta += 1) >= 2 && i >= 5) return null;
+      }
+    }
+    return null;
   };
 
   const nuevo = () => {

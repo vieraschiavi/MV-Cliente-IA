@@ -150,8 +150,13 @@ def _bigramas(tramos: list[list[str]]) -> list[str]:
 
 @dataclass
 class Huella:
-    """El vocabulario que identifica a un producto, con su peso."""
+    """El vocabulario que identifica a un producto, con su peso.
+
+    `por_idioma` es el vocabulario del RUBRO (no del sitio) en es/pt/en —
+    ver `huella_de`. Cuando está, la afinidad se mide contra él, un idioma
+    por vez, y gana el idioma en que el tercero escribe."""
     pesos: dict[str, float] = field(default_factory=dict)
+    por_idioma: dict[str, dict[str, float]] = field(default_factory=dict)
 
     @property
     def terminos(self) -> list[str]:
@@ -187,6 +192,64 @@ def huella_del_texto(texto: str, tope: int = TOPE_TERMINOS) -> Huella:
     return Huella({t: candidatos[t] for t in orden})
 
 
+# Mínimo de términos por idioma para que ese idioma cuente al medir: con dos
+# palabras sueltas cualquier sitio da cero o cien.
+MIN_TERMINOS_IDIOMA = 5
+# Una web con menos palabras útiles que esto (una portada hecha de imágenes o
+# dibujada por JavaScript) no se puede medir: da -1 («no se pudo medir»), no
+# «rubro distinto». Antes daba afinidad cero y se descartaba a un competidor
+# real por tener la web en una imagen.
+MIN_PALABRAS_MEDIBLES = 60
+
+
+# Palabras de función de los tres idiomas: no dicen nada del rubro, pero su
+# ausencia dice que el sitio está escrito en OTRO idioma. collect.AI —de
+# cobranzas— tiene la web en alemán y medía cero: no es «otro rubro», es un
+# idioma que el vocabulario no cubre, y eso es «no se pudo medir».
+_FUNCION = frozenset("""
+de la el que y en los las del para con por una un es se no al lo
+da do e em os as uma um nao sao com
+the and to of for with you your in is on are our we it this that
+""".split())
+MIN_FUNCION = 0.04
+# Qué parte del vocabulario del rubro usa un competidor de verdad: medido en
+# sitios reales de cobranzas, entre un 13 % (Vozy) y un 50 % (Moonflow). La
+# afinidad se lleva a esa escala para que los umbrales de siempre
+# (`AFIN_BUENA`, `AFIN_DUDOSA`, `AFIN_AJENA`) signifiquen lo mismo que con la
+# huella vieja: sin esto, Vozy salía «rubro distinto».
+COBERTURA_RUBRO = 0.5
+
+
+def _idioma_cubierto(texto: str) -> bool:
+    crudas = re.findall(r"[a-z]+", (texto or "")[:MAX_TEXTO].lower().translate(_ACENTOS))
+    if not crudas:
+        return False
+    return sum(1 for w in crudas if w in _FUNCION) / len(crudas) >= MIN_FUNCION
+
+
+def _clave_termino(termino: str) -> str:
+    """«Recuperación de cartera» → «recuperacion cartera»: el término tal como
+    lo deja `frases`, para compararlo con el texto normalizado igual."""
+    return " ".join(p for tramo in frases(termino) for p in tramo)
+
+
+def _pesos_de_terminos(terminos) -> dict[str, float]:
+    pesos: dict[str, float] = {}
+    for t in terminos or []:
+        clave = _clave_termino(str(t))
+        if clave:
+            pesos[clave] = PESO_BIGRAMA if " " in clave else PESO_UNIGRAMA
+    return pesos
+
+
+def _presente(clave: str, unigramas: set[str], bigramas: set[str]) -> bool:
+    palabras = clave.split()
+    if len(palabras) == 1:
+        return clave in unigramas
+    return all(f"{a} {b}" in bigramas
+               for a, b in zip(palabras, palabras[1:], strict=False))
+
+
 def huella_de(empresa, tope: int = TOPE_TERMINOS) -> Huella:
     """La huella del producto del cliente: QUÉ ES, no a quién le vende.
 
@@ -218,7 +281,30 @@ def huella_de(empresa, tope: int = TOPE_TERMINOS) -> Huella:
         # que cualquier página que dijera «software» sumara afinidad.
         for t in unigramas:
             pesos[t] = max(pesos.get(t, 0.0), techo / 2)
-    return Huella(pesos)
+    # El vocabulario del RUBRO en los tres idiomas (lo da el perfil de la IA
+    # o el catálogo). Sin él, la huella salía SÓLO del texto de la portada en
+    # su idioma, y medía mal dos veces: frases de marketing («quién llamar»,
+    # «película») en vez del rubro, y cero coincidencias con un competidor
+    # que escribe en otro idioma. Toku, Skit.ai, Kobana y collectAI —todos de
+    # cobranzas— se descartaban como «otro segmento», y un chatbot genérico
+    # medía más que ellos.
+    por_idioma = {}
+    for idioma, terminos in sorted((getattr(empresa, "terminos_rubro", None) or {}).items()):
+        pesos_idioma = _pesos_de_terminos(terminos)
+        if len(pesos_idioma) >= MIN_TERMINOS_IDIOMA:
+            por_idioma[idioma] = pesos_idioma
+    if por_idioma:
+        # Para BUSCAR y para mostrar «las palabras que definen tu segmento»
+        # también sirve más el rubro que la portada: va adelante, y lo del
+        # sitio queda debajo.
+        from . import geo
+        base = geo.idioma_de((getattr(empresa, "pais", "") or "UY").upper())
+        rubro = por_idioma.get(base) or next(iter(por_idioma.values()))
+        techo = max(pesos.values(), default=PESO_BIGRAMA)
+        pesos = {t: p * 0.3 for t, p in pesos.items()}
+        for t, p in rubro.items():
+            pesos[t] = max(pesos.get(t, 0.0), techo * p / PESO_BIGRAMA)
+    return Huella(pesos, por_idioma)
 
 
 def huella_verificable(empresa, tope: int = TOPE_TERMINOS) -> Huella | None:
@@ -246,6 +332,9 @@ def huella_verificable(empresa, tope: int = TOPE_TERMINOS) -> Huella | None:
     if not (getattr(empresa, "resumen_sitio", "") or "").strip():
         return None
     huella = huella_de(empresa, tope)
+    # Con el vocabulario del rubro alcanza: describe el rubro por definición.
+    if huella.por_idioma:
+        return huella
     # Una web real pero casi vacía (una portada que es una imagen) tampoco da
     # para medir: se pide un mínimo de vocabulario propio.
     return huella if len(huella.pesos) >= MIN_TERMINOS_VERIFICAR else None
@@ -272,6 +361,17 @@ def afinidad(huella: Huella, texto: str) -> float:
     palabras = [p for tramo in tramos for p in tramo]
     if not palabras:
         return 0.0
+    if huella.por_idioma:
+        if len(palabras) < MIN_PALABRAS_MEDIBLES or not _idioma_cubierto(texto):
+            return -1.0
+        unigramas, bigramas = set(palabras), set(_bigramas(tramos))
+        # Un idioma por vez y gana el mejor: un competidor brasileño no tiene
+        # por qué decir «cobranza», dice «cobrança».
+        mejor = 0.0
+        for pesos in huella.por_idioma.values():
+            encontrado = sum(p for t, p in pesos.items() if _presente(t, unigramas, bigramas))
+            mejor = max(mejor, encontrado / sum(pesos.values()))
+        return round(min(1.0, mejor / COBERTURA_RUBRO), 4)
     presentes = set(palabras) | set(_bigramas(tramos))
     encontrado = sum(peso for t, peso in huella.pesos.items() if t in presentes)
     return round(min(1.0, encontrado / huella.total), 4)

@@ -1260,26 +1260,28 @@ def test_la_consulta_de_decisores_usa_los_cargos_de_la_campana():
     assert "director OR gerente" in gente_sin.consulta   # el genérico de siempre
 
 
-def test_un_prospecto_medido_como_de_otro_rubro_se_cae_de_la_lista(monkeypatch):
-    """Reordenar no alcanzaba: la empresa de otro rubro quedaba al final de la
-    lista… pero en la lista. Medida como claramente ajena, se descarta y se
-    avisa cuántas se cayeron — salvo que TODO lo medido dé ajeno, que es señal
-    de huella pobre y no de lista mala."""
-    from cliente_ia import modelos, pipeline, segmento
+def test_a_un_comprador_no_se_lo_descarta_por_no_hablar_del_producto(monkeypatch):
+    """Regla 10: la huella dice qué ES el producto; el comprador no tiene por
+    qué hablar de eso en su web. Antes se descartaba a los que «no hablaban
+    del rubro» y una búsqueda de 50 empresas terminaba en 22 (se vio en
+    producción). Ahora nadie se cae: la mención del rubro sólo SUBE en la
+    lista, y la regla de olas sigue mandando."""
+    from cliente_ia import modelos, pipeline, scoring
 
     def _enriquecer_falso(prospectos, huella=None):
         for i, p in enumerate(prospectos):
-            p.afinidad = 0.01 if i < 2 else 0.5   # dos claramente ajenos
+            p.afinidad = 0.01 if i < 2 else 0.5
         return (3, len(prospectos))
 
     monkeypatch.setattr("cliente_ia.proveedores.contactos.enriquecer",
                         _enriquecer_falso)
     c = pipeline.ejecutar("mvkobranzaia.com", modo="demo",
                           limite_prospectos=8, limite_emails=2)
-    assert all(p.afinidad >= segmento.AFIN_AJENA for p in c.prospectos)
-    assert len(c.prospectos) == 6
-    caida = next(a for a in c.avisos if "descartaron" in a and "rubro" in a)
-    assert caida.tipo == modelos.AVISO_DATO
+    assert len(c.prospectos) == 8
+    assert not any("descartaron" in a and "empresas" in a for a in c.avisos)
+    senal = next(a for a in c.avisos if a.startswith("Señal de interés"))
+    assert senal.tipo == modelos.AVISO_DATO
+    assert c.prospectos == scoring.ordenar_prospectos(c.prospectos)
 
 
 def test_los_competidores_que_nombra_el_usuario_entran_y_primeros():

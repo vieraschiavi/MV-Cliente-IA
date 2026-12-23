@@ -94,6 +94,32 @@ def _pedir(comando: list) -> object:
         return FALLO
 
 
+# La corrida terminada, para recuperarla si se cortó la transmisión: en la web
+# serverless no hay disco, y sin esto una búsqueda de dos minutos que el
+# celular dejó caer (pantalla apagada, cambio de red) se perdía entera aunque
+# el servidor la terminara bien — pasó en producción. Una hora alcanza para
+# volver a la pestaña; después se borra sola.
+PREFIJO_CORRIDA = "mvcliente:corrida:"
+TTL_CORRIDA = 3600
+
+
+def guardar_corrida(corrida_id: str, datos: dict) -> bool:
+    r = _pedir(["SET", PREFIJO_CORRIDA + corrida_id,
+                json.dumps(datos, ensure_ascii=False), "EX", str(TTL_CORRIDA)])
+    return r is not FALLO
+
+
+def leer_corrida(corrida_id: str) -> dict | None:
+    r = _pedir(["GET", PREFIJO_CORRIDA + corrida_id])
+    if not isinstance(r, str):
+        return None
+    try:
+        datos = json.loads(r)
+    except ValueError:
+        return None
+    return datos if isinstance(datos, dict) else None
+
+
 def agregar(evento: dict) -> bool:
     """Un evento al final de la lista. Devuelve si se guardó de verdad."""
     linea = json.dumps(evento, ensure_ascii=False, sort_keys=True)

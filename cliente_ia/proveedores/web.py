@@ -228,6 +228,10 @@ class ProveedorWeb(Proveedor):
             dolores=dolores,
             diferenciales=list(textos[idioma]["diferenciales"]),
             tamano_objetivo=icp["tamano_objetivo"],
+            # El vocabulario del rubro, para verificar competidores en su
+            # idioma (segmento.py). Sólo lo tiene el perfil de cobranzas: el
+            # genérico de SaaS no define un rubro y no se mide contra él.
+            terminos_rubro=dict(icp.get("terminos_rubro") or {}),
             fuente=self.nombre,
             textos=textos,
         )

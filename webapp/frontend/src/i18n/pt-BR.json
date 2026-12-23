@@ -71,7 +71,8 @@
     "pais_auto": "Detectar pelo meu site",
     "mercado_regional": "Só {{region}}",
     "competidores": "Concorrentes que você já conhece",
-    "competidores_ayuda": "Domínios separados por vírgula. Nenhum modelo conhece todas as empresas pequenas do seu mercado: os que você nomear aqui entram primeiro na fase 2 e o motor deduz o país e mede o segmento no próprio site deles."
+    "competidores_ayuda": "Domínios separados por vírgula. Nenhum modelo conhece todas as empresas pequenas do seu mercado: os que você nomear aqui entram primeiro na fase 2 e o motor deduz o país e mede o segmento no próprio site deles.",
+    "recuperando": "A conexão caiu, mas a busca continua no servidor: aguardando o resultado…"
   },
   "fase": {
     "investigar": {

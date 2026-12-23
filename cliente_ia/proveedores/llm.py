@@ -553,8 +553,16 @@ class ProveedorLLM(Proveedor):
             '"diferenciales": ["2-4 diferenciales que el sitio sostenga"]},\n'
             '    "pt": {"propuesta": "...", "dolores": ["..."], "diferenciales": ["..."]},\n'
             '    "en": {"propuesta": "...", "dolores": ["..."], "diferenciales": ["..."]}\n'
-            "  }\n"
+            "  },\n"
+            '  "terminos_rubro": {"es": ["10-14 palabras o frases cortas"], '
+            '"pt": ["..."], "en": ["..."]}\n'
             "}\n"
+            "«terminos_rubro»: el vocabulario que usa en su web CUALQUIER "
+            "empresa de este rubro (la competencia, no este sitio): nombres "
+            "del servicio, del problema y de lo que se gestiona. Nada de "
+            "marcas, eslóganes ni palabras genéricas («plataforma», «IA», "
+            "«soluciones»). Cada idioma con las palabras que se usan de verdad "
+            "en ese idioma, no traducciones literales.\n"
             "Los tres idiomas dicen LO MISMO, cada uno bien escrito en su "
             "idioma (no traducción literal). Nada de superlativos ni de "
             "inventar funciones que el sitio no menciona."
@@ -600,6 +608,14 @@ class ProveedorLLM(Proveedor):
                                    or empresa.tamano_objetivo)
         empresa.sectores_objetivo = sectores
         empresa.textos = textos
+        # El vocabulario del rubro, para verificar a la competencia en su
+        # idioma (cliente_ia/segmento.py). Si no vino, queda el del catálogo.
+        terminos = datos.get("terminos_rubro")
+        if isinstance(terminos, dict):
+            limpios = {i: _lista(terminos.get(i), 16) for i in geo.IDIOMAS}
+            limpios = {i: t for i, t in limpios.items() if len(t) >= 5}
+            if limpios:
+                empresa.terminos_rubro = limpios
         base = textos.get(idioma_base, {})
         empresa.dolores = list(base.get("dolores") or empresa.dolores)
         empresa.diferenciales = list(base.get("diferenciales") or empresa.diferenciales)
@@ -678,7 +694,10 @@ class ProveedorLLM(Proveedor):
             f"empresa, `vende_en_objetivo` es si de verdad le vende a clientes "
             f"del recorte pedido, y el solapamiento mide qué tan directo es el "
             "competidor. Si no estás seguro de que una empresa existe o de que "
-            "compite de verdad, no la incluyas."
+            "compite de verdad, no la incluyas. El `dominio` tiene que ser el "
+            "sitio OFICIAL de esa empresa —el de su país cuando lo tiene (.cl, "
+            ".com.br, .com.mx)—: no lo deduzcas del nombre, que el mismo nombre "
+            "en otro dominio suele ser otra empresa."
         )
         datos = _json_del_texto(self._pedir(prompt, 8000))
         salida: list[Competidor] = []

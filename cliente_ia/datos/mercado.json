@@ -202,6 +202,7 @@
   "icp_por_categoria": {
     "cobranzas": {
       "categoria": {"es": "Plataforma de cobranzas con IA", "pt": "Plataforma de cobrança com IA", "en": "AI-powered collections platform"},
+      "terminos_rubro": {"es": ["cobranza", "cobranzas", "cobro de deudas", "recupero de cartera", "gestión de cobranza", "mora", "morosidad", "deudores", "deuda", "cartera vencida", "promesas de pago", "acuerdos de pago", "cuentas por cobrar"], "pt": ["cobrança", "cobranças", "recuperação de crédito", "inadimplência", "inadimplentes", "devedores", "dívidas", "negociação de dívidas", "acordos", "contas a receber", "régua de cobrança", "carteira"], "en": ["collections", "debt collection", "debt recovery", "delinquency", "delinquent", "debtors", "debt", "accounts receivable", "past due", "recovery rate", "payment plans", "collectors", "arrears"]},
       "tamano_objetivo": "50-6000 empleados",
       "sectores": ["bancos", "financieras", "cooperativas", "fintech_prestamos", "retail_credito", "telecom", "utilities", "salud", "estudios_cobranza", "seguros", "educacion", "inmobiliario"],
       "diferenciales": {

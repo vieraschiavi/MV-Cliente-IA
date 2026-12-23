@@ -60,6 +60,11 @@ class Empresa:
     # necesita la propuesta y el diferencial en ese idioma — no alcanza con
     # los campos planos de arriba, que están en el idioma de la interfaz.
     textos: dict[str, dict] = field(default_factory=dict)
+    # El vocabulario del RUBRO en cada idioma —{"es": [...], "pt": [...],
+    # "en": [...]}—: las palabras que usa cualquier empresa del rubro en su
+    # web, no las de este sitio. Es contra lo que se verifica a la
+    # competencia (cliente_ia/segmento.py), un idioma por vez.
+    terminos_rubro: dict[str, list[str]] = field(default_factory=dict)
 
     def texto(self, idioma: str, clave: str, defecto=None):
         """Un texto en el idioma pedido, con caída al campo plano."""

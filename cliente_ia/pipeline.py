@@ -313,36 +313,26 @@ def ejecutar(dominio: str,
                     modelos.AVISO_DATO))
                 medidos = [p for p in corrida.prospectos if p.afinidad >= 0]
                 if medidos:
-                    # Lo MEDIDO como claramente ajeno al rubro se cae, no se
-                    # reordena: reordenar dejaba a la empresa de otro rubro al
-                    # final de la lista… pero en la lista, y el dueño la veía
-                    # como "buscó mal las empresas". Misma salvaguarda que en
-                    # competencia: si TODO lo medido dio ajeno, el roto es el
-                    # filtro (huella pobre), no la lista — se avisa y no se
-                    # toca nada.
-                    ajenos_p = [p for p in medidos
-                                if p.afinidad < segmento.AFIN_AJENA]
-                    if ajenos_p and len(ajenos_p) < len(medidos):
-                        fuera = {p.id for p in ajenos_p}
-                        corrida.prospectos = [p for p in corrida.prospectos
-                                              if p.id not in fuera]
-                        corrida.avisos.append(modelos.Aviso(
-                            f"Se descartaron {len(ajenos_p)} empresas cuya web "
-                            "no habla del rubro del producto (medido sobre su "
-                            "propio sitio).", modelos.AVISO_DATO))
-                    # Con la afinidad ya medida se vuelve a puntuar y a
-                    # ordenar. La regla de olas no se toca: `ordenar_prospectos`
-                    # sigue ordenando por ola ANTES que por puntaje.
+                    # A los compradores NO se los descarta por la huella del
+                    # producto, y es la regla 10 del proyecto: un banco o una
+                    # financiera no tiene por qué hablar de «cobranza con IA»
+                    # en su web — es quien la COMPRA. Antes se descartaba a
+                    # los que «no hablaban del rubro» y una búsqueda de 50
+                    # empresas terminaba en 22. Que su sitio mencione el
+                    # rubro (mora, cuotas, cobranza) es una señal de interés
+                    # y entra al puntaje; que no lo mencione no dice nada.
+                    # La regla de olas no se toca: `ordenar_prospectos` sigue
+                    # ordenando por ola ANTES que por puntaje.
                     for p in corrida.prospectos:
                         scoring.puntuar_prospecto(p, corrida.empresa, nombres_comp)
                     corrida.prospectos = scoring.ordenar_prospectos(corrida.prospectos)
-                    del_rubro = sum(1 for p in medidos
+                    con_senal = sum(1 for p in medidos
                                     if p.afinidad >= segmento.AFIN_DUDOSA)
-                    corrida.avisos.append(modelos.Aviso(
-                        f"Segmento verificado: {del_rubro} de {len(medidos)} "
-                        "sitios visitados hablan del rubro del producto; la "
-                        "lista se reordenó con eso.",
-                        modelos.AVISO_DATO))
+                    if con_senal:
+                        corrida.avisos.append(modelos.Aviso(
+                            f"Señal de interés: {con_senal} de {len(medidos)} "
+                            "sitios visitados mencionan temas de tu rubro; "
+                            "suben en la lista.", modelos.AVISO_DATO))
             paso.items = len(corrida.prospectos)
             paso.detalle = _detalle_niveles(corrida.prospectos, base.codigo, corrida.idioma_ui)
 

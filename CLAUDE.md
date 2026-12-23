@@ -89,6 +89,13 @@ diseño de **MV Kobra AI**: se le pasa la URL de un producto y recorre seis fase
     SECTOR (una empresa que habla como nuestra web es un competidor, no un
     cliente) y sólo la de **intención** usa el dolor y las palabras del
     producto. Está cubierto por `tests/test_segmento.py`.
+    **A la competencia se la mide con el vocabulario del RUBRO, por idioma**
+    (`Empresa.terminos_rubro`, del perfil de la IA o del catálogo): la huella
+    sacada sólo de la portada en español descartaba como «otro segmento» a
+    competidores reales que escriben en portugués o inglés. Una web que no se
+    puede leer (poca letra, otro idioma) da -1 «no medido», nunca cero. Y a
+    los **prospectos no se los descarta** por no hablar del producto: son
+    compradores; la mención del rubro sólo los sube en la lista.
 11. **Medir sólo cuando hay con qué.** `segmento.huella_verificable` devuelve
     `None` sin `resumen_sitio`: con una huella hecha de dos etiquetas, todo
     sitio da afinidad casi cero y el filtro descarta a todos por igual. Eso

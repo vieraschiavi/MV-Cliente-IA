@@ -71,7 +71,8 @@
     "pais_auto": "Detectarlo de mi web",
     "mercado_regional": "Sólo {{region}}",
     "competidores": "Competidores que ya conocés",
-    "competidores_ayuda": "Dominios separados por coma. Ningún modelo conoce a todas las empresas chicas de tu mercado: los que nombres acá entran primeros a la fase 2 y el motor les deduce el país y les mide el rubro sobre su propia web."
+    "competidores_ayuda": "Dominios separados por coma. Ningún modelo conoce a todas las empresas chicas de tu mercado: los que nombres acá entran primeros a la fase 2 y el motor les deduce el país y les mide el rubro sobre su propia web.",
+    "recuperando": "Se cortó la conexión, pero la búsqueda sigue en el servidor: esperando el resultado…"
   },
   "fase": {
     "investigar": {

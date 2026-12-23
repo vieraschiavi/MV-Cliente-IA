@@ -71,7 +71,8 @@
     "pais_auto": "Detect it from my site",
     "mercado_regional": "{{region}} only",
     "competidores": "Competitors you already know",
-    "competidores_ayuda": "Comma-separated domains. No model knows every small company in your market: the ones you name here go first into phase 2, and the engine infers their country and measures their segment on their own website."
+    "competidores_ayuda": "Comma-separated domains. No model knows every small company in your market: the ones you name here go first into phase 2, and the engine infers their country and measures their segment on their own website.",
+    "recuperando": "The connection dropped, but the search keeps running on the server: waiting for the result…"
   },
   "fase": {
     "investigar": {

@@ -241,3 +241,81 @@ def test_todas_las_urls_son_https_y_de_la_red_que_dicen():
     for b in _busquedas():
         assert b.url.startswith("https://"), b.url
         assert dominios[b.red] in b.url, b.url
+
+
+# --- Vocabulario del rubro por idioma ------------------------------------------
+# Lo que se vio en producción: la huella salía de la portada en español y una
+# competidora brasileña o inglesa de cobranzas medía cero; un chatbot genérico
+# medía más que ellas.
+
+RUBRO = {
+    "es": ["cobranza", "cobranzas", "cobro de deudas", "recupero de cartera", "mora",
+           "morosidad", "deudores", "deuda", "promesas de pago", "cuentas por cobrar"],
+    "pt": ["cobrança", "recuperação de crédito", "inadimplência", "inadimplentes",
+           "devedores", "dívidas", "negociação de dívidas", "contas a receber"],
+    "en": ["collections", "debt collection", "debt recovery", "delinquency",
+           "debtors", "debt", "accounts receivable", "past due"],
+}
+RELLENO_EN = " ".join(["Trusted by leading companies across banking, retail and telecom, with "
+                       "secure integrations, dedicated support teams and reporting dashboards "
+                       "for every operation in the region."] * 6)
+RELLENO_PT = " ".join(["Confiada por empresas líderes de bancos, varejo e telecom, com "
+                       "integrações seguras, equipes de suporte dedicadas e relatórios "
+                       "completos para cada operação da região."] * 6)
+
+
+def _huella_rubro():
+    e = Empresa(dominio="kobra.example", resumen_sitio="Película del cobrador. Quién llamar.",
+                terminos_rubro=RUBRO)
+    return segmento.huella_verificable(e)
+
+
+def test_con_vocabulario_de_rubro_se_mide_aunque_la_portada_sea_pobre():
+    h = _huella_rubro()
+    assert h is not None and set(h.por_idioma) == {"es", "pt", "en"}
+
+
+def test_un_competidor_que_escribe_en_otro_idioma_mide_alto():
+    h = _huella_rubro()
+    pt = ("Plataforma de cobrança: recuperação de crédito, inadimplência e negociação "
+          "de dívidas com devedores. " + RELLENO_PT)
+    en = ("Debt collection and debt recovery for delinquency: reach debtors, cut past "
+          "due accounts receivable. " + RELLENO_EN)
+    assert segmento.afinidad(h, pt) >= segmento.AFIN_BUENA
+    assert segmento.afinidad(h, en) >= segmento.AFIN_BUENA
+
+
+def test_un_vecino_de_otro_rubro_mide_bajo():
+    h = _huella_rubro()
+    chatbot = ("Build chatbots for customer service and marketing on WhatsApp, "
+               "automate support tickets and sales conversations. " + RELLENO_EN)
+    assert 0 <= segmento.afinidad(h, chatbot) < segmento.AFIN_AJENA
+
+
+@pytest.mark.parametrize("texto,que_es", [
+    ("Cobranza inteligente.", "portada casi vacía (dibujada por JavaScript)"),
+    ("Automatisiertes Forderungsmanagement mit künstlicher Intelligenz für Inkasso "
+     "und Mahnwesen, damit Ihre Kunden schneller zahlen und Prozesse effizienter "
+     "werden. " * 8, "sitio en un idioma que el vocabulario no cubre"),
+])
+def test_lo_que_no_se_puede_medir_da_menos_uno_y_no_cero(texto, que_es):
+    # -1 = «no se pudo medir»: el competidor se conserva. Cero lo descartaba.
+    assert segmento.afinidad(_huella_rubro(), texto) == -1.0, que_es
+
+
+def test_las_palabras_de_busqueda_salen_del_rubro_y_no_del_eslogan():
+    palabras = segmento.palabras_de_busqueda(_huella_rubro())
+    assert "cobro deudas" in palabras or "recupero cartera" in palabras
+    assert not any("pelicula" in p or "quien" in p for p in palabras)
+
+
+def test_el_perfil_de_la_ia_trae_el_vocabulario_del_rubro(monkeypatch):
+    import json
+
+    from cliente_ia.proveedores import llm
+    respuesta = {"categoria": "Cobranzas con IA", "tamano_objetivo": "50-500",
+                 "sectores_objetivo": ["Financieras", "Bancos"],
+                 "textos": {}, "terminos_rubro": RUBRO}
+    monkeypatch.setattr(llm.ProveedorLLM, "_pedir", lambda self, *a, **k: json.dumps(respuesta))
+    e = llm.ProveedorLLM(clave="x").perfilar(Empresa(dominio="kobra.example"))
+    assert e.terminos_rubro["pt"][0] == "cobrança"

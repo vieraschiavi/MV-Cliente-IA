@@ -571,9 +571,24 @@ export async function apiStream(ruta, cuerpo, onLinea) {
       }
     }
   } catch (e) {
-    throw new ErrorApi(CONEXION_CORTADA[getIdioma()] || CONEXION_CORTADA.es, 0);
+    throw conexionCortada(ultima);
+  }
+  // Un cierre sin la corrida terminada también es un corte (el servidor no
+  // manda «corriendo» como última línea si llegó al final).
+  if (ultima && (ultima.estado === "corriendo" || ultima.estado === "pendiente")) {
+    throw conexionCortada(ultima);
   }
   return ultima;
+}
+
+// El error lleva lo último que llegó: con su `id`, Explorar puede preguntarle
+// al servidor por el resultado, que sigue calculándose aunque el celular haya
+// soltado la conexión.
+function conexionCortada(parcial) {
+  const e = new ErrorApi(CONEXION_CORTADA[getIdioma()] || CONEXION_CORTADA.es, 0);
+  e.cortada = true;
+  e.parcial = parcial;
+  return e;
 }
 
 export async function descargar(ruta, nombre, cuerpo) {
